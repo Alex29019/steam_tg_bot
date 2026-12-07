@@ -78,6 +78,11 @@ if not BOT_TOKEN:
 WEBHOOK_URL = os.getenv("WEBHOOK_URL", "").strip().rstrip("/")
 # Полный URL Mini App, например https://your-service.onrender.com/miniapp
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
+# SteamGridDB — обложки игр (https://www.steamgriddb.com/profile/api)
+STEAMGRIDDB_API_KEY = os.getenv("STEAMGRIDDB_API_KEY", "e05a4b1791221865cd4ea4de26515526").strip()
+COVER_CACHE_FILE = ROOT / "cover_cache.json"
+_cover_cache_lock = threading.Lock()
+_cover_cache: dict | None = None
 if not WEBAPP_URL and WEBHOOK_URL:
     WEBAPP_URL = WEBHOOK_URL.rstrip("/") + "/miniapp"
 # Обход лаунчеров: ссылка (рекомендуется для ~400MB) или file_id / локальный путь <50MB
@@ -663,6 +668,108 @@ def ctx_key(chat_id: int, user_id: int) -> str:
 
 def esc(s: str) -> str:
     return str(s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+
+def _load_cover_cache() -> dict:
+    global _cover_cache
+    if _cover_cache is not None:
+        return _cover_cache
+    with _cover_cache_lock:
+        if _cover_cache is not None:
+            return _cover_cache
+        data = load_json(COVER_CACHE_FILE, {})
+        _cover_cache = data if isinstance(data, dict) else {}
+        return _cover_cache
+
+
+def _save_cover_cache() -> None:
+    with _cover_cache_lock:
+        if _cover_cache is not None:
+            save_json(COVER_CACHE_FILE, _cover_cache)
+
+
+def first_game_name(games_field: str) -> str:
+    """Первая игра из строки библиотеки."""
+    g = (games_field or "").strip()
+    if not g:
+        return ""
+    # убрать хвосты вида "+ 88 игр"
+    g = re.sub(r"\+\s*\d+\s*игр\w*", "", g, flags=re.I)
+    parts = re.split(r"[,+|;/\n]+", g)
+    for p in parts:
+        name = p.strip(" \t.-•")
+        if len(name) >= 2:
+            return name[:80]
+    return g[:80]
+
+
+def resolve_cover_url(game_name: str, use_network: bool = True) -> str:
+    """URL обложки через SteamGridDB (с дисковым кэшем)."""
+    name = (game_name or "").strip()
+    if not name:
+        return ""
+    key = name.casefold()
+    cache = _load_cover_cache()
+    if key in cache:
+        return str(cache.get(key) or "")
+    if not use_network or not STEAMGRIDDB_API_KEY:
+        return ""
+    try:
+        headers = {"Authorization": f"Bearer {STEAMGRIDDB_API_KEY}"}
+        from urllib.parse import quote
+        q = quote(name[:80])
+        r = requests.get(
+            f"https://www.steamgriddb.com/api/v2/search/autocomplete/{q}",
+            headers=headers,
+            timeout=12,
+        )
+        if not r.ok:
+            cache[key] = ""
+            _save_cover_cache()
+            return ""
+        items = (r.json() or {}).get("data") or []
+        if not items:
+            cache[key] = ""
+            _save_cover_cache()
+            return ""
+        gid = items[0].get("id")
+        r2 = requests.get(
+            f"https://www.steamgriddb.com/api/v2/grids/game/{gid}",
+            headers=headers,
+            params={"dimensions": "600x900", "types": "static"},
+            timeout=12,
+        )
+        url = ""
+        if r2.ok:
+            grids = (r2.json() or {}).get("data") or []
+            if grids:
+                url = str(grids[0].get("url") or grids[0].get("thumb") or "")
+        cache[key] = url
+        _save_cover_cache()
+        return url
+    except Exception as e:
+        print("steamgriddb:", repr(e))
+        return ""
+
+
+def cover_for_account(a: dict, use_network: bool = True) -> str:
+    return resolve_cover_url(first_game_name(a.get("g") or ""), use_network=use_network)
+
+
+def send_account_card(chat_id: int, a: dict, idx: int, kb) -> None:
+    """Отправка карточки аккаунта с обложкой игры (если есть)."""
+    text = fmt_acc(a, idx + 1 if idx is not None else None)
+    # caption limit 1024
+    caption = text if len(text) <= 1000 else (text[:990] + "…")
+    cover = cover_for_account(a, use_network=True)
+    if cover:
+        try:
+            bot.send_photo(chat_id, cover, caption=caption, reply_markup=kb, parse_mode="HTML")
+            return
+        except Exception as e:
+            print("send_photo cover failed:", repr(e))
+    bot.send_message(chat_id, text, reply_markup=kb)
 
 
 def search_accounts(query: str | None = None) -> list:
@@ -1520,7 +1627,8 @@ def cmd_random(message: types.Message):
             kb = acc_kb_private(0, 0, in_fav=False, with_check=True)
         else:
             kb = acc_kb_public(0, 0)
-        bot.reply_to(message, title + "\n\n" + fmt_acc(a, 1), reply_markup=kb)
+        bot.reply_to(message, title)
+        send_account_card(message.chat.id, a, 0, kb)
     except Exception as e:
         print("cmd_random error:", e)
         try:
@@ -2479,7 +2587,7 @@ def on_callback(cq: types.CallbackQuery):
             kb = acc_kb_private(idx, page, in_fav=in_fav, with_check=True)
         else:
             kb = acc_kb_public(idx, page)
-        bot.send_message(chat_id, fmt_acc(a, idx + 1), reply_markup=kb)
+        send_account_card(chat_id, a, idx, kb)
         bot.answer_callback_query(cq.id)
         return
 
@@ -3125,8 +3233,23 @@ def miniapp_page():
     return send_from_directory(ROOT, "miniapp.html")
 
 
+@app.get("/api/miniapp/cover")
+def miniapp_cover():
+    """Ленивая обложка для одной игры (SteamGridDB)."""
+    init_data = request.headers.get("X-Telegram-Init-Data", "")
+    valid, _user = validate_telegram_init_data(init_data)
+    if not valid:
+        return jsonify({"ok": False, "error": "auth"}), 401
+    name = (request.args.get("game") or "").strip()
+    if not name:
+        return jsonify({"ok": False, "error": "no game"}), 400
+    url = resolve_cover_url(name, use_network=True)
+    return jsonify({"ok": True, "game": name, "cover": url or ""})
+
+
 @app.get("/api/miniapp/accounts")
 def miniapp_accounts():
+
     init_data = request.headers.get("X-Telegram-Init-Data", "")
     valid, user = validate_telegram_init_data(init_data)
     if not valid:
@@ -3137,10 +3260,13 @@ def miniapp_accounts():
         game = str(account.get("g") or "")
         if query and query not in game.casefold():
             continue
+        # обложка из кэша (без сетевых запросов на весь каталог)
+        cover = cover_for_account(account, use_network=False)
         results.append({
             "game": game or "Без названия",
             "login": str(account.get("l") or ""),
             "password": str(account.get("p") or ""),
+            "cover": cover or "",
         })
     return jsonify({"ok": True, "total": len(results), "accounts": results})
 

@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#05050a">
+<title>STEAM // CYBERCORE</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{
+  --bg:#05050a;--panel:rgba(8,12,24,.92);--line:#00f0ff55;--line2:#ff00aa44;
+  --text:#e8f7ff;--muted:#6b8aa0;--cyan:#00f0ff;--mag:#ff2bd6;--yel:#ffe566;--green:#39ff14;
+  --font:"Segoe UI",system-ui,sans-serif;--mono:ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:var(--font)}
+body{background:
+  radial-gradient(ellipse at 10% 0%,rgba(0,240,255,.12),transparent 40%),
+  radial-gradient(ellipse at 90% 20%,rgba(255,43,214,.1),transparent 42%),
+  linear-gradient(180deg,#05050a,#0a0e18 60%,#05050a);
+overflow-x:hidden}
+.grid-bg{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.35;
+  background-image:linear-gradient(rgba(0,240,255,.06) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(0,240,255,.06) 1px,transparent 1px);
+  background-size:40px 40px;mask-image:radial-gradient(ellipse at center,black 20%,transparent 75%)}
+.scan{position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.12) 3px);
+  opacity:.35}
+.wrap{position:relative;z-index:1;width:min(100%,920px);margin:0 auto;
+  padding:calc(14px + env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom))}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.logo{display:flex;align-items:center;gap:10px}
+.logo-mark{width:36px;height:36px;border:1px solid var(--cyan);box-shadow:0 0 18px #00f0ff55,inset 0 0 12px #00f0ff33;
+  display:grid;place-items:center;font-family:var(--mono);font-weight:800;color:var(--cyan);font-size:11px;clip-path:polygon(8% 0,100% 0,100% 70%,92% 100%,0 100%,0 30%)}
+.logo-t{font-family:var(--mono);font-size:12px;letter-spacing:2.5px;text-transform:uppercase;color:var(--cyan);text-shadow:0 0 12px #00f0ff88}
+.logo-t span{color:var(--mag);text-shadow:0 0 10px #ff2bd688}
+.live{font-family:var(--mono);font-size:10px;color:var(--green);letter-spacing:1px}
+.live:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);margin-right:6px;box-shadow:0 0 8px var(--green);animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.35}}
+.hero{border:1px solid var(--line);background:linear-gradient(135deg,rgba(0,240,255,.06),rgba(255,43,214,.05));
+  padding:18px 16px;margin-bottom:14px;clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px));
+  box-shadow:0 0 40px rgba(0,240,255,.08)}
+.hero h1{margin:0 0 6px;font-size:18px;letter-spacing:1px}
+.hero p{margin:0;color:var(--muted);font-size:13px}
+.tabs{display:flex;gap:6px;margin:12px 0;flex-wrap:wrap}
+.tab{flex:1;min-width:90px;padding:10px 8px;border:1px solid var(--line);background:transparent;color:var(--muted);
+  font-family:var(--mono);font-size:11px;letter-spacing:1px;cursor:pointer;text-transform:uppercase;
+  transition:.15s}
+.tab.on,.tab:hover{color:var(--cyan);border-color:var(--cyan);box-shadow:0 0 14px #00f0ff33;background:rgba(0,240,255,.06)}
+.panel{display:none}.panel.on{display:block}
+.tools{display:flex;gap:8px;margin-bottom:12px}
+input,button.act{font:inherit}
+input[type=search],input[type=text]{flex:1;padding:11px 12px;border:1px solid var(--line);background:rgba(0,0,0,.45);
+  color:var(--text);font-family:var(--mono);font-size:13px;outline:none}
+input:focus{border-color:var(--cyan);box-shadow:0 0 12px #00f0ff33}
+button.act{padding:11px 14px;border:1px solid var(--mag);background:rgba(255,43,214,.12);color:var(--mag);
+  font-family:var(--mono);font-size:11px;letter-spacing:1px;cursor:pointer;text-transform:uppercase}
+button.act:hover{background:rgba(255,43,214,.22);box-shadow:0 0 16px #ff2bd644}
+.meta{display:flex;justify-content:space-between;align-items:center;margin:8px 2px 12px;font-family:var(--mono);font-size:11px;color:var(--muted)}
+.meta b{color:var(--cyan)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.card{border:1px solid var(--line);background:var(--panel);overflow:hidden;position:relative;
+  clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px));
+  transition:.15s}
+.card:hover{border-color:var(--cyan);box-shadow:0 0 22px #00f0ff22}
+.cover{height:120px;background:#0a101c center/cover no-repeat;border-bottom:1px solid var(--line);position:relative}
+.cover:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 40%,rgba(5,5,10,.95))}
+.card-body{padding:12px}
+.game{font-size:14px;font-weight:700;margin:0 0 8px;line-height:1.3}
+.cred{font-family:var(--mono);font-size:11px;color:var(--muted);margin:4px 0}
+.cred code{color:var(--cyan);user-select:all;word-break:break-all}
+.row-btns{display:flex;gap:6px;margin-top:10px}
+.row-btns button{flex:1;padding:8px;border:1px solid var(--line);background:transparent;color:var(--text);
+  font-family:var(--mono);font-size:10px;cursor:pointer;letter-spacing:.5px}
+.row-btns button:hover{border-color:var(--cyan);color:var(--cyan)}
+.state{text-align:center;padding:40px 16px;color:var(--muted);font-family:var(--mono);font-size:12px}
+.spinner{width:28px;height:28px;margin:0 auto 12px;border:2px solid var(--line);border-top-color:var(--cyan);
+  border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.result-box{border:1px solid var(--line);padding:14px;margin-top:12px;font-family:var(--mono);font-size:13px;
+  background:rgba(0,0,0,.35);white-space:pre-wrap;line-height:1.55}
+.result-box .big{color:var(--cyan);font-size:16px;font-weight:700}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.chip{padding:6px 10px;border:1px solid var(--line);font-family:var(--mono);font-size:10px;color:var(--muted);cursor:pointer}
+.chip.on{border-color:var(--yel);color:var(--yel)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0a1420;border:1px solid var(--cyan);
+  color:var(--cyan);padding:10px 16px;font-family:var(--mono);font-size:12px;z-index:99;opacity:0;pointer-events:none;transition:.2s}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="grid-bg"></div>
+<div class="scan"></div>
+<div class="wrap">
+  <div class="top">
+    <div class="logo">
+      <div class="logo-mark">SC</div>
+      <div class="logo-t">STEAM <span>CORE</span></div>
+    </div>
+    <div class="live">ONLINE</div>
+  </div>
+
+  <div class="hero">
+    <h1>// КАТАЛОГ АККАУНТОВ</h1>
+    <p>Поиск · цена USD/RUB · Metacritic · cybercore UI</p>
+  </div>
+
+  <div class="tabs">
+    <button class="tab on" data-tab="cat">Каталог</button>
+    <button class="tab" data-tab="price">Цена</button>
+    <button class="tab" data-tab="meta">Metacritic</button>
+  </div>
+
+  <section class="panel on" id="panel-cat">
+    <div class="tools">
+      <input type="search" id="search" placeholder="поиск игры…" autocomplete="off">
+      <button class="act" id="refresh">SYNC</button>
+      <button class="act" id="rnd">RAND</button>
+    </div>
+    <div class="filters">
+      <div class="chip on" data-gc="0">Все</div>
+      <div class="chip" data-gc="1">1+ игр</div>
+      <div class="chip" data-gc="3">3+</div>
+      <div class="chip" data-gc="5">5+</div>
+      <div class="chip" data-gc="10">10+</div>
+    </div>
+    <div class="meta"><span>ENTRIES <b id="total">0</b></span><span id="caption">загрузка…</span></div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section class="panel" id="panel-price">
+    <div class="tools">
+      <input type="text" id="priceQ" placeholder="название игры…">
+      <button class="act" id="priceGo">USD/RUB</button>
+    </div>
+    <div class="result-box" id="priceOut">Введи название → цена в $ и ₽</div>
+  </section>
+
+  <section class="panel" id="panel-meta">
+    <div class="tools">
+      <input type="text" id="metaQ" placeholder="название игры…">
+      <button class="act" id="metaGo">SCORE</button>
+    </div>
+    <div class="result-box" id="metaOut">Введи название → оценка Metacritic</div>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const tg = window.Telegram?.WebApp;
+try{tg?.ready();tg?.expand();tg?.setHeaderColor?.('#05050a');tg?.setBackgroundColor?.('#05050a')}catch(_){}
+const $ = id => document.getElementById(id);
+const headers = () => ({'X-Telegram-Init-Data': tg?.initData || ''});
+let all = [];
+let gcMin = 0;
+
+function toast(msg){
+  const el=$('toast');el.textContent=msg;el.classList.add('show');
+  setTimeout(()=>el.classList.remove('show'),1600);
+}
+function countGames(g){
+  if(!g) return 0;
+  return String(g).split(/[,|+/;]+/).map(x=>x.trim()).filter(Boolean).length;
+}
+function copy(text){
+  navigator.clipboard?.writeText(text).then(()=>toast('COPIED')).catch(()=>{
+    const a=document.createElement('textarea');a.value=text;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();toast('COPIED');
+  });
+}
+function render(list){
+  const root=$('cards');
+  root.replaceChildren();
+  if(!list.length){
+    root.innerHTML='<div class="state">Нет совпадений</div>';
+    $('caption').textContent='0 shown';
+    return;
+  }
+  const frag=document.createDocumentFragment();
+  // limit UI for perf
+  const max=Math.min(list.length,120);
+  for(let i=0;i<max;i++){
+    const a=list[i];
+    const card=document.createElement('div');
+    card.className='card';
+    const cover=a.cover?`style="background-image:url('${a.cover.replace(/'/g,"%27")}')"`:'';
+    card.innerHTML=`
+      <div class="cover" ${cover}></div>
+      <div class="card-body">
+        <div class="game">${esc(a.game||'—')}</div>
+        <div class="cred">LOGIN <code>${esc(a.login)}</code></div>
+        <div class="cred">PASS <code>${esc(a.password)}</code></div>
+        <div class="row-btns">
+          <button data-c="${escAttr(a.login)}">COPY L</button>
+          <button data-c="${escAttr(a.password)}">COPY P</button>
+          <button data-both="${escAttr(a.login+':'+a.password)}">COPY BOTH</button>
+        </div>
+      </div>`;
+    card.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>copy(b.getAttribute('data-c')));
+    card.querySelectorAll('[data-both]').forEach(b=>b.onclick=()=>copy(b.getAttribute('data-both')));
+    frag.append(card);
+  }
+  root.append(frag);
+  $('caption').textContent = list.length>max ? `${max}/${list.length} shown` : `${list.length} shown`;
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function escAttr(s){return String(s??'').replace(/"/g,'&quot;')}
+function filter(){
+  const q=($('search').value||'').trim().toLowerCase();
+  let list=all.filter(a=>{
+    const g=String(a.game||'');
+    if(q && !g.toLowerCase().includes(q) && !(a.login||'').toLowerCase().includes(q)) return false;
+    if(gcMin && countGames(g)<gcMin) return false;
+    return true;
+  });
+  render(list);
+}
+async function load(){
+  const root=$('cards');
+  root.innerHTML='<div class="state"><div class="spinner"></div>SYNC…</div>';
+  try{
+    const res=await fetch('/api/miniapp/accounts',{headers:headers()});
+    const data=await res.json();
+    if(!res.ok||!data.ok) throw Error(data.error||'load fail');
+    all=data.accounts||[];
+    $('total').textContent=all.length;
+    filter();
+  }catch(e){
+    root.innerHTML=`<div class="state">${esc(e.message||'Открой Mini App из Telegram')}</div>`;
+    $('caption').textContent='offline';
+  }
+}
+
+document.querySelectorAll('.tab').forEach(t=>{
+  t.onclick=()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
+    document.querySelectorAll('.panel').forEach(x=>x.classList.remove('on'));
+    t.classList.add('on');
+    $('panel-'+t.dataset.tab).classList.add('on');
+  };
+});
+document.querySelectorAll('.chip').forEach(c=>{
+  c.onclick=()=>{
+    document.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));
+    c.classList.add('on');
+    gcMin=Number(c.dataset.gc)||0;
+    filter();
+  };
+});
+$('search').addEventListener('input',filter);
+$('refresh').onclick=load;
+$('rnd').onclick=()=>{
+  if(!all.length)return;
+  const a=all[Math.floor(Math.random()*all.length)];
+  render([a]);
+  $('caption').textContent='random';
+};
+
+$('priceGo').onclick=async()=>{
+  const q=$('priceQ').value.trim();
+  if(!q)return;
+  $('priceOut').textContent='…';
+  try{
+    const res=await fetch('/api/miniapp/price?q='+encodeURIComponent(q),{headers:headers()});
+    const d=await res.json();
+    if(!d.ok){$('priceOut').textContent=d.error||'fail';return}
+    $('priceOut').innerHTML=`<div class="big">${esc(d.name)}</div>\nUSD: <b>${esc(d.final)}</b>\nRUB: <b>${esc(d.final_rub||'—')}</b>`+
+      (d.discount?`\nСкидка: -${d.discount}%`:'')+
+      (d.url?`\n${esc(d.url)}`:'');
+  }catch(e){$('priceOut').textContent=String(e.message||e)}
+};
+$('metaGo').onclick=async()=>{
+  const q=$('metaQ').value.trim();
+  if(!q)return;
+  $('metaOut').textContent='…';
+  try{
+    const res=await fetch('/api/miniapp/metacritic?q='+encodeURIComponent(q),{headers:headers()});
+    const d=await res.json();
+    if(!d.ok){$('metaOut').textContent=d.error||'fail';return}
+    const score=d.score!=null?d.score:'нет';
+    $('metaOut').innerHTML=`<div class="big">${esc(d.name)}</div>\nMetacritic: <b>${score}</b>/100`+(d.url?`\n${esc(d.url)}`:'');
+  }catch(e){$('metaOut').textContent=String(e.message||e)}
+};
+
+load();
+</script>
+</body>
+</html>

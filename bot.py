@@ -694,6 +694,27 @@ def _save_cover_cache() -> None:
             save_json(COVER_CACHE_FILE, _cover_cache)
 
 
+def parse_all_games(games_field: str) -> list[str]:
+    """Все названия игр из поля g аккаунта."""
+    g = (games_field or "").strip()
+    if not g:
+        return []
+    g = re.sub(r"\+\s*\d+\s*игр\w*", "", g, flags=re.I)
+    out = []
+    seen = set()
+    for p in re.split(r"[,+|;/\n]+", g):
+        name = p.strip(" \t.-•")
+        if len(name) < 2:
+            continue
+        name = name[:80]
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(name)
+    return out
+
+
 def first_game_name(games_field: str) -> str:
     """Первая игра из строки библиотеки."""
     g = (games_field or "").strip()
@@ -3710,9 +3731,35 @@ def miniapp_metacritic():
     return jsonify(info)
 
 
+@app.get("/api/miniapp/games")
+def miniapp_games():
+    """Каталог уникальных игр с числом аккаунтов + обложка из кэша."""
+    init_data = request.headers.get("X-Telegram-Init-Data", "")
+    valid, _user = validate_telegram_init_data(init_data)
+    if not valid:
+        return jsonify({"ok": False, "error": "Открой каталог через Telegram-бота."}), 401
+    q = (request.args.get("q") or "").strip().casefold()
+    buckets: dict[str, dict] = {}
+    for account in ACCOUNTS:
+        names = parse_all_games(str(account.get("g") or ""))
+        if not names:
+            names = ["Без названия"]
+        for name in names:
+            key = name.casefold()
+            if q and q not in key:
+                continue
+            if key not in buckets:
+                buckets[key] = {"game": name, "count": 0, "cover": ""}
+            buckets[key]["count"] += 1
+    # covers from cache only (fast)
+    for item in buckets.values():
+        item["cover"] = resolve_cover_url(item["game"], use_network=False) or ""
+    games = sorted(buckets.values(), key=lambda x: (-int(x["count"]), str(x["game"]).casefold()))
+    return jsonify({"ok": True, "total": len(games), "games": games})
+
+
 @app.get("/api/miniapp/accounts")
 def miniapp_accounts():
-
     init_data = request.headers.get("X-Telegram-Init-Data", "")
     valid, user = validate_telegram_init_data(init_data)
     if not valid:
@@ -3723,7 +3770,6 @@ def miniapp_accounts():
         game = str(account.get("g") or "")
         if query and query not in game.casefold():
             continue
-        # обложка из кэша (без сетевых запросов на весь каталог)
         cover = cover_for_account(account, use_network=False)
         results.append({
             "game": game or "Без названия",
@@ -3732,6 +3778,42 @@ def miniapp_accounts():
             "cover": cover or "",
         })
     return jsonify({"ok": True, "total": len(results), "accounts": results})
+
+
+@app.post("/api/miniapp/check")
+def miniapp_check():
+    """Проверка логин:пароль из Mini App."""
+    init_data = request.headers.get("X-Telegram-Init-Data", "")
+    valid, user = validate_telegram_init_data(init_data)
+    if not valid:
+        return jsonify({"ok": False, "error": "auth"}), 401
+    data = request.get_json(silent=True) or {}
+    login = str(data.get("login") or "").strip()
+    password = str(data.get("password") or "").strip()
+    if not login or not password:
+        return jsonify({"ok": False, "error": "Нужны login и password"}), 400
+    try:
+        result = check_steam(login, password)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e), "status": "error", "verdict": "ОШИБКА"})
+    status = result.get("status") or "error"
+    verdict = result.get("verdict") or result.get("message") or status
+    by = ""
+    try:
+        by = str((user or {}).get("username") or (user or {}).get("id") or "")
+    except Exception:
+        pass
+    try:
+        set_check_result(login, status, str(verdict), by=by)
+    except Exception:
+        pass
+    return jsonify({
+        "ok": True,
+        "status": status,
+        "verdict": verdict,
+        "login": login,
+    })
+
 
 
 @app.get("/")

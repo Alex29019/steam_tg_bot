@@ -442,7 +442,10 @@ function renderCarousel(gameName){
         <div class="cred-row"><div class="ico">${ICO.user}</div><div class="txt"><div class="lbl">Логин</div><code>${esc(a.login)}</code></div></div>
         <div class="cred-row"><div class="ico">${ICO.key}</div><div class="txt"><div class="lbl">Пароль</div><code>${esc(a.password)}</code></div></div>
         <div class="actions">
-          <button type="button" class="primary" data-chk="${i}">${ICO.check} Проверить</button>
+          <button type="button" class="primary" data-chk="${i}" data-ext="0">${ICO.check} Обычная</button>
+          <button type="button" data-chk="${i}" data-ext="1">🧬 Расшир.</button>
+        </div>
+        <div class="actions" style="margin-top:8px">
           <button type="button" data-c="${esc(a.login).replace(/"/g,'&quot;')}">${ICO.copy} Логин</button>
           <button type="button" data-c="${esc(a.password).replace(/"/g,'&quot;')}">${ICO.copy} Пароль</button>
         </div>
@@ -452,8 +455,9 @@ function renderCarousel(gameName){
     if(cover) setCover(hero, cover, hero.querySelector('.ph'));
     else lazyCover(gameName, hero);
     slide.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>copy(b.getAttribute('data-c')));
-    const chk=slide.querySelector('[data-chk]');
-    chk.onclick=()=>doCheck(a.login,a.password,chk,slide.querySelector('[data-st]'));
+    slide.querySelectorAll('[data-chk]').forEach(chk=>{
+      chk.onclick=()=>doCheck(a.login,a.password,chk,slide.querySelector('[data-st]'), chk.getAttribute('data-ext')==='1');
+    });
     frag.append(slide);
     const dot=document.createElement('i');
     if(i===0) dot.classList.add('on');
@@ -493,19 +497,34 @@ $('carousel').addEventListener('scroll',()=>{ window.__accRaf||(window.__accRaf=
 $('prevBtn').onclick=()=>goSlide(-1);
 $('nextBtn').onclick=()=>goSlide(1);
 
-async function doCheck(login,password,btn,statusEl){
+async function doCheck(login,password,btn,statusEl,extended){
   if(!login||!password){statusEl.textContent='Нет данных';statusEl.className='status fail';return}
-  btn.disabled=true; statusEl.className='status muted'; statusEl.textContent='Проверяю…';
+  const allBtns=[...btn.parentElement.parentElement.querySelectorAll('[data-chk]')];
+  allBtns.forEach(b=>b.disabled=true);
+  statusEl.className='status muted';
+  statusEl.textContent=extended?'🧬 Расширенная…':'Проверяю…';
+  statusEl.style.whiteSpace='pre-wrap';
+  statusEl.style.textAlign='left';
   try{
-    const res=await fetch('/api/miniapp/check',{method:'POST',headers:{...hdr(),'Content-Type':'application/json'},body:JSON.stringify({login,password})});
+    const res=await fetch('/api/miniapp/check',{
+      method:'POST',
+      headers:{...hdr(),'Content-Type':'application/json'},
+      body:JSON.stringify({login,password,extended:!!extended})
+    });
     const d=await res.json();
     const st=d.status||'error';
-    if(st==='ok'){statusEl.textContent='✅ Верный пароль';statusEl.className='status ok'}
-    else if(st==='2fa'){statusEl.textContent='🛡️ Steam Guard';statusEl.className='status warn'}
-    else if(st==='fail'){statusEl.textContent='❌ Неверный пароль';statusEl.className='status fail'}
-    else{statusEl.textContent='⚠️ '+(d.verdict||d.error||'Ошибка');statusEl.className='status warn'}
+    let head='';
+    if(st==='ok'){head='✅ Верный пароль';statusEl.className='status ok'}
+    else if(st==='2fa'){head='🛡️ Steam Guard';statusEl.className='status warn'}
+    else if(st==='fail'){head='❌ Неверный пароль';statusEl.className='status fail'}
+    else{head='⚠️ '+(d.verdict||d.error||'Ошибка');statusEl.className='status warn'}
+    if(extended && d.extended_text){
+      statusEl.textContent=head+'\n'+d.extended_text;
+    } else {
+      statusEl.textContent=head;
+    }
   }catch(_){statusEl.textContent='⚠️ Сеть';statusEl.className='status fail'}
-  finally{btn.disabled=false}
+  finally{allBtns.forEach(b=>b.disabled=false)}
 }
 
 $('backBtn').onclick=showGames;

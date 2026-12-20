@@ -52,6 +52,20 @@ USERS_INDEX_FILE = DATA_DIR / "users_index.json"
 SETTINGS_FILE = DATA_DIR / "bot_settings.json"
 SESSIONS_FILE = DATA_DIR / "admin_sessions.json"
 BANS_FILE = DATA_DIR / "banned_users.json"
+# Вечные баны в коде — не сбрасываются unban/файлом/рестартом
+# username без @ (lower) -> {reason, optional ids}
+PERMA_BANS: dict[str, dict] = {
+    "mksmd1kd": {
+        "reason": "сын шлюхи",
+        "until": None,
+        "until_label": "навсегда",
+        "by": "system",
+        "at": "навсегда",
+        "username": "Mksmd1kd",
+        "locked": True,
+    },
+}
+
 FAV_FILE = DATA_DIR / "favorites.json"  # uid -> [{l,p,g}]
 REQUESTS_FILE = DATA_DIR / "game_requests.json"  # list of requests
 CHECK_STATUS_FILE = DATA_DIR / "check_status.json"  # login -> status
@@ -302,6 +316,25 @@ def index_user(user) -> None:
     if uname:
         data["@" + uname.lower()] = data[str(uid)]
         data[uname.lower()] = data[str(uid)]
+    # PERMA: привязать id к вечному бану
+    try:
+        un = (uname or "").lstrip("@").casefold()
+        if un in PERMA_BANS:
+            bans = load_bans()
+            bans[str(int(uid))] = {
+                **dict(PERMA_BANS[un]),
+                "username": uname or un,
+                "locked": True,
+                "permanent_code": True,
+                "until": None,
+                "until_label": "навсегда",
+            }
+            save_bans(bans)
+            PERMA_BANS[un].setdefault("ids", [])
+            if int(uid) not in PERMA_BANS[un]["ids"]:
+                PERMA_BANS[un]["ids"].append(int(uid))
+    except Exception as _e:
+        print("perma stamp:", _e)
     save_json(USERS_INDEX_FILE, data)
 
 
@@ -465,8 +498,39 @@ def save_bans(data: dict) -> None:
     save_json(BANS_FILE, data)
 
 
-def is_banned(uid: int) -> dict | None:
-    """Вернуть запись бана или None. Просроченные баны снимаются."""
+def _perma_ban_for(uid: int | None = None, username: str = "") -> dict | None:
+    """Жёсткий бан из PERMA_BANS (не сбрасывается)."""
+    uname = (username or "").lstrip("@").casefold()
+    if uname and uname in PERMA_BANS:
+        rec = dict(PERMA_BANS[uname])
+        rec["username"] = rec.get("username") or uname
+        return rec
+    if uid is not None:
+        # если в json-бане уже есть username из perma-списка
+        data = load_bans()
+        b = data.get(str(uid))
+        if isinstance(b, dict):
+            bu = str(b.get("username") or "").lstrip("@").casefold()
+            if bu in PERMA_BANS:
+                rec = dict(PERMA_BANS[bu])
+                rec["username"] = rec.get("username") or bu
+                return rec
+            if b.get("locked") or b.get("permanent_code"):
+                return b
+        for key, rec0 in PERMA_BANS.items():
+            ids = rec0.get("ids") or []
+            if uid in ids or str(uid) in [str(x) for x in ids]:
+                return dict(rec0)
+    return None
+
+
+def is_banned(uid: int, username: str = "") -> dict | None:
+    """Вернуть запись бана или None. Просроченные баны снимаются.
+    PERMA_BANS из кода — вечные и не снимаются.
+    """
+    perma = _perma_ban_for(uid, username)
+    if perma:
+        return perma
     data = load_bans()
     b = data.get(str(uid))
     if not isinstance(b, dict):
@@ -518,8 +582,16 @@ def ban_user(
     save_bans(data)
 
 
-def unban_user(uid: int) -> bool:
+def unban_user(uid: int, username: str = "") -> bool:
+    # Вечный бан из кода снять нельзя
+    if _perma_ban_for(uid, username):
+        return False
     data = load_bans()
+    b = data.get(str(uid))
+    if isinstance(b, dict):
+        bu = str(b.get("username") or "").lstrip("@").casefold()
+        if bu in PERMA_BANS or b.get("locked") or b.get("permanent_code"):
+            return False
     if str(uid) in data:
         del data[str(uid)]
         save_bans(data)
@@ -584,15 +656,20 @@ def ban_reply_text(info: dict) -> str:
 
 def reject_if_banned(message_or_uid, reply_func=None) -> bool:
     """True = пользователь забанен, ответ уже отправлен."""
+    uname = ""
     if hasattr(message_or_uid, "from_user"):
         uid = message_or_uid.from_user.id
         msg = message_or_uid
+        try:
+            uname = (message_or_uid.from_user.username or "") or ""
+        except Exception:
+            uname = ""
     else:
         uid = int(message_or_uid)
         msg = None
     if is_admin(uid):
         return False
-    info = is_banned(uid)
+    info = is_banned(uid, username=uname)
     if not info:
         return False
     text = ban_reply_text(info)

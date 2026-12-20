@@ -1191,7 +1191,10 @@ def add_game_request(uid: int, username: str, game: str) -> None:
 def acc_kb_private(idx: int, page: int, in_fav: bool = False, with_check: bool = True) -> types.InlineKeyboardMarkup:
     kb = types.InlineKeyboardMarkup()
     if with_check:
-        kb.add(types.InlineKeyboardButton("🔍 Проверить", callback_data=f"chk:{idx}:{page}"))
+        kb.row(
+            types.InlineKeyboardButton("🔍 Обычная", callback_data=f"chk:{idx}:{page}:b"),
+            types.InlineKeyboardButton("🧬 Расширенная", callback_data=f"chk:{idx}:{page}:e"),
+        )
     if not in_fav:
         kb.add(types.InlineKeyboardButton("⭐ В избранное", callback_data=f"fv:{idx}:{page}"))
     else:
@@ -1201,7 +1204,10 @@ def acc_kb_private(idx: int, page: int, in_fav: bool = False, with_check: bool =
 
 def acc_kb_public(idx: int, page: int) -> types.InlineKeyboardMarkup:
     kb = types.InlineKeyboardMarkup()
-    kb.add(types.InlineKeyboardButton("🔍 Проверить", callback_data=f"chk:{idx}:{page}"))
+    kb.row(
+        types.InlineKeyboardButton("🔍 Обычная", callback_data=f"chk:{idx}:{page}:b"),
+        types.InlineKeyboardButton("🧬 Расширенная", callback_data=f"chk:{idx}:{page}:e"),
+    )
     return kb
 
 
@@ -3153,10 +3159,12 @@ def on_callback(cq: types.CallbackQuery):
         try:
             idx = int(parts[1])
             page = int(parts[2]) if len(parts) > 2 else 0
+            mode = (parts[3] if len(parts) > 3 else "b").lower()
+            extended = mode in ("e", "ext", "extended", "1")
         except Exception:
             bot.answer_callback_query(cq.id)
             return
-        # КД 20 сек на весь чат (группу)
+        # КД 20 сек на весь чат (группу) — расширенная чуть длиннее визуально
         now = time.time()
         prev = last_check_by_chat.get(chat_id, 0.0)
         left = CHECK_COOLDOWN - (now - prev)
@@ -3169,7 +3177,6 @@ def on_callback(cq: types.CallbackQuery):
             bot.answer_callback_query(cq.id, "Уже идёт проверка, подожди", show_alert=False)
             return
         if not found:
-            # fallback: try global list by login from message is hard; ask again
             bot.answer_callback_query(cq.id, "Снова /accfree", show_alert=True)
             return
         if idx < 0 or idx >= len(found):
@@ -3182,16 +3189,19 @@ def on_callback(cq: types.CallbackQuery):
             bot.answer_callback_query(cq.id, "Нет логина/пароля", show_alert=True)
             return
         last_check_by_chat[chat_id] = now
-        bot.answer_callback_query(cq.id, "Проверяю…")
+        label = "расширенная" if extended else "обычная"
+        bot.answer_callback_query(cq.id, f"Проверяю ({label})…")
         status_msg = bot.send_message(
-            chat_id, f"⏳ Проверяю <code>{esc(login)}</code>…"
+            chat_id,
+            f"⏳ {'🧬 Расширенная' if extended else '🔍 Обычная'} проверка "
+            f"<code>{esc(login)}</code>…",
         )
 
         def _run():
             global check_lock
             check_lock = True
             try:
-                result = check_steam(login, password)
+                result = check_steam(login, password, extended=extended)
             except Exception as e:
                 result = {"status": "error", "message": str(e), "verdict": "ОШИБКА"}
             finally:
@@ -3209,19 +3219,28 @@ def on_callback(cq: types.CallbackQuery):
             elif status == "2fa":
                 text = (
                     f"🛡️ <b>СТИМ ГВАРД</b>\n<code>{esc(login)}</code>\n"
-                    "Пароль верный, но нужен Guard."
+                    "Пароль вероятно верный, нужен код Guard"
                 )
             elif status == "fail":
                 text = f"❌ <b>НЕВЕРНЫЙ ПАРОЛЬ</b>\n<code>{esc(login)}</code>"
             else:
-                text = f"⚠️ Ошибка проверки: {esc(str(verdict))}\n<code>{esc(login)}</code>"
+                text = f"⚠️ <b>{esc(str(verdict))}</b>\n<code>{esc(login)}</code>"
+            if extended and result.get("extended_text"):
+                text += "\n\n<b>Расширенно:</b>\n" + esc(str(result.get("extended_text")))
+                # если в базе есть список игр — допишем как fallback
+                if not result.get("games") and a.get("g"):
+                    text += "\n\n📦 Из базы бота:\n" + esc(str(a.get("g"))[:800])
             try:
-                bot.edit_message_text(text, chat_id, status_msg.message_id)
+                bot.edit_message_text(text, chat_id, status_msg.message_id, parse_mode="HTML")
             except Exception:
-                bot.send_message(chat_id, text)
+                try:
+                    bot.send_message(chat_id, text, parse_mode="HTML")
+                except Exception:
+                    pass
 
-        threading.Thread(target=_run, name="steam-check", daemon=True).start()
+        threading.Thread(target=_run, daemon=True).start()
         return
+
 
     if data.startswith("a:"):
         parts = data.split(":")
@@ -4008,7 +4027,7 @@ def miniapp_accounts():
 
 @app.post("/api/miniapp/check")
 def miniapp_check():
-    """Проверка логин:пароль из Mini App."""
+    """Проверка логин:пароль из Mini App. body.extended=true — VAC/игры."""
     init_data = request.headers.get("X-Telegram-Init-Data", "")
     valid, user = validate_telegram_init_data(init_data)
     if not valid:
@@ -4016,10 +4035,11 @@ def miniapp_check():
     data = request.get_json(silent=True) or {}
     login = str(data.get("login") or "").strip()
     password = str(data.get("password") or "").strip()
+    extended = bool(data.get("extended") or data.get("ext") or False)
     if not login or not password:
         return jsonify({"ok": False, "error": "Нужны login и password"}), 400
     try:
-        result = check_steam(login, password)
+        result = check_steam(login, password, extended=extended)
     except Exception as e:
         return jsonify({"ok": False, "error": str(e), "status": "error", "verdict": "ОШИБКА"})
     status = result.get("status") or "error"
@@ -4033,12 +4053,20 @@ def miniapp_check():
         set_check_result(login, status, str(verdict), by=by)
     except Exception:
         pass
-    return jsonify({
+    payload = {
         "ok": True,
         "status": status,
         "verdict": verdict,
         "login": login,
-    })
+        "extended": extended,
+    }
+    if extended:
+        payload["extended_text"] = result.get("extended_text") or ""
+        payload["bans"] = result.get("bans") or {}
+        payload["games"] = result.get("games") or []
+        payload["games_count"] = result.get("games_count") or 0
+        payload["steamid"] = result.get("steamid")
+    return jsonify(payload)
 
 
 
